@@ -59,3 +59,47 @@ In the May 2025 Excel example, both current-year price headers say week 2. The o
 ### Source and reuse
 
 The data come from the Ministry of Fisheries, Aquatic and Ocean Resources. The Ministry's terms permit educational and research use and state that portal content is owned by or licensed to the government and Ministry. The robots.txt allows the public archive and report paths and excludes `/api/`. No public redistribution licence was found. The source reports and intermediate data are kept locally, with Git exclusions for both data directories and the virtual environments. Dataset publication is pending confirmation of reuse terms. [Weekly reports](https://www.fisheries.gov.lk/statistics/weekly-fish-prices) · [Terms of use](https://www.fisheries.gov.lk/terms-of-use) · [Robots rules](https://www.fisheries.gov.lk/robots.txt)
+
+## Phase 2 · Historical fuel prices
+
+Phase 2 collects the retail prices of **Lanka Auto Diesel (LAD)** and **Lanka Kerosene (LK)** in **LKR per litre** from Ceylon Petroleum Corporation (CPC). The requested window is January 2025 through December 2026 and includes the price revision that established the rates entering January 2025.
+
+From the repository root in PowerShell, use the first command to refresh the official data or the second to reproduce it from the saved JSON responses:
+
+```powershell
+.\.venv313\Scripts\python.exe src/data_collection/collect_fuel_prices.py
+.\.venv313\Scripts\python.exe src/data_collection/collect_fuel_prices.py --offline
+```
+
+| Output | Contents |
+| --- | --- |
+| `data/raw/fuel/` | Original CPC archive and current-rates JSON responses, plus website and robots.txt responses captured during source investigation |
+| `data/processed/fuel_prices.csv` | Effective date, the two target prices, original archive date, source links, source record IDs and row type |
+| `data/processed/fuel_data_quality.json` | Archive coverage, missing and duplicate counts, conflicts, source hashes and official cross-checks |
+
+### How the dates and prices were collected
+
+The current archive displays 20 rows per page. Its browser downloads one public CPC response, then paginates the data locally. The collector reads the same response and checks the positions of LAD and LK against the site's column headings. Lanka Super Diesel and Lanka Industrial Kerosene have their own headings. Both listed page URLs now return an application shell on a direct request, and the older page's indexed historical table ends at 1 October 2026. [Current archive](https://www.ceypetco.gov.lk/marketing-sales/historical-prices) · [Legacy archive](https://ceypetco.gov.lk/historical-prices/) · [Archive data feed](https://api.ceypetco.gov.lk/api/admin/historical-prices/active)
+
+Each CSV row comes from a dated CPC record. The collector keeps dates when both target prices were reported and remained unchanged, marking those rows `target_prices_unchanged`. It preserves partial target observations with blank price cells and records conflicting values in the quality report. It adds no daily or weekly rows. The pre-window baseline is 1 December 2024, when the prices entering January were set. The archive also has a 5 December snapshot with the same LAD and LK values. [Baseline Gazette](https://documents.gov.lk/view/extra-gazettes/2024/11/2412-37_E.pdf)
+
+The CSV keeps the CPC date in `archive_date`. Where a Gazette confirms a different start date, `effective_date` uses the first local calendar day on which the revised price applied. The 30 April 2025 archive entry took effect on 1 May. The active retail page dates the LKR 285 kerosene price to 2 June 2026, while the Gazette confirms that the price took effect on 31 May. The dataset retains 31 May, and the quality report records both dates. Rows without a verified date source use the CPC archive label. [April revision Gazette](https://documents.gov.lk/view/extra-gazettes/2025/4/2434-13_E.pdf) · [Ministry of Energy kerosene revision notice](https://energymin.gov.lk/index.php/2026/06/11/fuel-price-to-be-effective-from-12-00-midnight-on-may-30th-2026/) · [CPC current retail rates](https://ceypetco.gov.lk/marketing-sales)
+
+### Verification and coverage
+
+| Measure | Result from the 1 January 2027 snapshot |
+| --- | --- |
+| Archive fuel entries in January 2025 through December 2026 | 26 of 187 total historical fuel entries |
+| CSV rows | 25, including one pre-window baseline |
+| In-window target price changes | 15 dates |
+| In-window snapshots with unchanged target prices | 9 dates |
+| Missing target prices, duplicate dates and conflicting prices on the same date | 0 each |
+| Earliest and latest effective dates in the CSV | 1 December 2024 and 2 November 2026 |
+
+The 30 November 2026 entry is for petrol only and the 5 December entry is for furnace oil only. The latest LAD and LK values in the dataset agree with CPC's current retail listing. The December 2024 and December 2025 rates also match Central Bank daily reports. The quality report lists months with no archive entries and the effective dates independently checked against official notices. Completeness refers to CPC's published archive, which CPC describes as a dated reference. [CPC retail rates](https://ceypetco.gov.lk/marketing-sales) · [CBSL December 2024](https://www.cbsl.gov.lk/sites/default/files/daily_economic_indicators_20241231_e.pdf) · [CBSL December 2025](https://www.cbsl.gov.lk/sites/default/files/daily_economic_indicators_20251231_e.pdf)
+
+To verify a row, find its `source_record_ids` in `cpc_historical_prices.json` and check `dateLabel` and the LAD and LK entries, the third and fifth items in that record's `values` array. For example, the 2 November 2026 entry reports LAD at LKR 397 and LK at LKR 285. Its diesel rate also appears in the November Gazette. [November diesel revision Gazette](https://documents.gov.lk/api/content-file-proxy?file=%2Fextra-gazette-content%2FG+48541+-+I+%28I%29+%28E%29+Ceylon+Petrolium+Cop.+Act%2C+No.28+of+1961_1795251352.pdf)
+
+### Access and reuse
+
+Both website hosts returned an application shell for `robots.txt`. The API host returned HTTP 404 for its own `robots.txt`. The collector checks that endpoint on online runs and honours any published rules before requesting the two public price feeds. I found no public redistribution licence for the archive. The original responses and intermediate datasets are local and excluded from Git. [Current site robots response](https://www.ceypetco.gov.lk/robots.txt) · [Legacy site robots response](https://ceypetco.gov.lk/robots.txt) · [API robots response](https://api.ceypetco.gov.lk/robots.txt)
