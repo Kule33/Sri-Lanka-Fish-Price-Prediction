@@ -103,3 +103,52 @@ To verify a row, find its `source_record_ids` in `cpc_historical_prices.json` an
 ### Access and reuse
 
 Both website hosts returned an application shell for `robots.txt`. The API host returned HTTP 404 for its own `robots.txt`. The collector checks that endpoint on online runs and honours any published rules before requesting the two public price feeds. I found no public redistribution licence for the archive. The original responses and intermediate datasets are local and excluded from Git. [Current site robots response](https://www.ceypetco.gov.lk/robots.txt) · [Legacy site robots response](https://ceypetco.gov.lk/robots.txt) · [API robots response](https://api.ceypetco.gov.lk/robots.txt)
+
+## Phase 3 · Historical offshore weather
+
+Phase 3 collects hourly significant wave height and wind speed at 10 metres from Open-Meteo reanalysis. The collection window is 1 December 2024 through 31 December 2026 in Sri Lankan local time. Each selected point represents offshore conditions near a different coast. These are geographic proxies with no verified link to the origins of fish sold at Peliyagoda.
+
+| Region in the CSV | Latitude | Longitude |
+| --- | ---: | ---: |
+| `western` | 7.0 | 79.5 |
+| `southern` | 5.5 | 80.0 |
+| `eastern` | 8.5 | 81.5 |
+
+### API requests and aggregation
+
+| Source | Endpoint | Parameters specific to this source | Returned unit |
+| --- | --- | --- | --- |
+| Historical Weather API | `https://archive-api.open-meteo.com/v1/archive` | `hourly=wind_speed_10m`, `models=era5`, `wind_speed_unit=kmh` | km/h |
+| Marine Weather API | `https://marine-api.open-meteo.com/v1/marine` | `hourly=wave_height`, `models=era5_ocean` | m |
+
+Both requests use `cell_selection=sea`, `timezone=GMT` and `timeformat=iso8601`. The collector requests explicit UTC dates in chunks of up to 90 days and batches the three locations in each request. Each original JSON response is cached with the exact URL, retrieval time and SHA-256. The reported grid centres matched the requested coordinates in this snapshot. ERA5 wind uses a 0.25° grid and ERA5-Ocean waves use a 0.5° grid. These reanalysis estimates describe grid cells and are less specific than measurements at a particular fishing ground. [Historical Weather API](https://open-meteo.com/en/docs/historical-weather-api) · [Marine Weather API](https://open-meteo.com/en/docs/marine-weather-api) · [Copernicus ERA5 dataset](https://doi.org/10.24381/cds.adbb2d47)
+
+The collector pairs readings by region and UTC timestamp. It requests 30 November 2024 UTC to capture the start of 1 December in Sri Lanka. For example, 19:00 UTC on 30 November is 00:30 on 1 December in `Asia/Colombo`. Whole-hour UTC readings fall on the half-hour in Sri Lanka because the local clock is 5 hours and 30 minutes ahead. Each daily average uses only valid values for that variable. A complete day has 24 valid hourly readings from each source. The code preserves missing values, flags incomplete days and audits source timestamp mismatches, duplicates, invalid values, units and grid coordinates.
+
+### Outputs and coverage
+
+| Output | Contents |
+| --- | --- |
+| `data/raw/weather/` | Original API probes and historical responses, with request metadata for production chunks |
+| `data/processed/weather_hourly.csv` | UTC and local timestamps, region, requested latitude and longitude, `wave_height_m` and `wind_speed_kmh` |
+| `data/processed/weather_daily.csv` | Local date and region, average wave height in metres, average wind speed in km/h, per-variable valid counts, hourly row count, completeness flag and estimated availability |
+| `data/processed/weather_data_quality.json` | Source links and raw file hashes, UTC and local coverage, counts, coordinate checks and hourly measurement statistics |
+
+The 1 January 2027 snapshot contains **18,125 hourly records and 756 daily records per region**. The complete local days run from 1 December 2024 through 25 December 2026. The 26 December row is incomplete, with five valid readings for each variable. The last valid timestamp was 25 December 2026 at 23:00 UTC, which was 26 December at 04:30 in Sri Lanka. Each source returned 139 null values per region within the requested window, covering the rest of 26 December and all of 27–31 December. The raw responses and quality report retain this coverage information. The CSVs contain the available historical data, including the partial daily averages. The verified outputs had zero duplicate timestamps, invalid measurements or source timestamp mismatches.
+
+### Historical availability and attribution
+
+Open-Meteo documents approximately five days of publication delay for both ERA5 and ERA5-Ocean. `nominal_available_after_utc` records the end of the Sri Lankan local day plus five days as a planning estimate. The observation timestamp is when the weather occurred. The raw retrieval timestamp records when this project obtained the response. The API does not supply an exact historical release timestamp for each value, and preliminary ERA5T data may be revised when final ERA5 replaces it. A future backtest should respect the original prediction cutoff and account for publication lag and data vintages. [ERA5 availability documentation](https://open-meteo.com/en/docs/historical-weather-api) · [ERA5-Ocean availability documentation](https://open-meteo.com/en/docs/marine-weather-api) · [ECMWF ERA5 data documentation](https://confluence.ecmwf.int/spaces/CKB/pages/76414402/ERA5+data+documentation)
+
+Credit Open-Meteo and the Copernicus Climate Change Service (C3S) and ECMWF for the ERA5 and ERA5-Ocean data. Include the licence and identify the transformations, which here are geographic and date subsetting, timezone conversion and daily averaging. Open-Meteo identifies the data licence as CC BY 4.0. The free API is for non-commercial use and lists limits of 600 calls per minute, 5,000 per hour and 10,000 per day. Requests for longer periods and multiple locations may count as more than one call. [Open-Meteo terms](https://open-meteo.com/en/terms) · [API call accounting](https://open-meteo.com/en/pricing) · [Copernicus dataset DOI](https://doi.org/10.24381/cds.adbb2d47) · [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)
+
+### Reproduce the collection
+
+From the repository root, the first command downloads missing source chunks and reuses the local cache. The second rebuilds the outputs from the saved responses without internet access. Adding `--refresh` to the first command fetches a new snapshot, which may contain more days or revised values.
+
+```powershell
+.\.venv313\Scripts\python.exe src/data_collection/collect_weather_data.py
+.\.venv313\Scripts\python.exe src/data_collection/collect_weather_data.py --offline
+```
+
+For a source spot-check, find a chunk and its raw file path in `weather_data_quality.json`, then find the timestamp in that file's `hourly.time` array. The value is at the same position in the source variable array. For the western point at 19:00 UTC on 30 November 2024, the raw responses give 1.88 m wave height and 33.8 km/h wind speed. The raw weather directory and intermediate files are excluded from Git.
