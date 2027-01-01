@@ -195,3 +195,58 @@ Publication dates are retained at day precision and compared with the assumed lo
 ### Verification results
 
 The integration preserved all 2,944 original fish rows, with 34 normalized fish types and 61 blank current prices. All 92 observed periods matched both fuel prices and a complete weather window. The weather dates used span 26 December 2024 through 1 December 2026. Validation found zero duplicate keys, future fuel matches, and weather observations beyond their eligible cutoffs. The JSON audit includes numeric summaries across the integrated fish rows.
+
+## Phase 5 · Supervised regression dataset
+
+The dataset pairs prices available by each assumed forecast cutoff with the wholesale price of the same fish type in the immediately following Ministry reporting period. It reads `data/processed/weekly_integrated.csv` and reuses the Phase 4 reporting calendar and fish type labels.
+
+### Independent check of the first weather window
+
+For `2025-01-W1`, the cutoff is **2025-01-07 23:59:59.999999 Sri Lanka time**, or **2025-01-07 18:29:59.999999 UTC**. I recomputed these seven dates from the saved original hourly responses and compared the result with all 32 fish rows in the integrated period. Each cell shows the local day's mean significant wave height in metres and mean wind speed in km/h from 24 valid hourly records per variable.
+
+| Local date | Western (m / km/h) | Southern (m / km/h) | Eastern (m / km/h) |
+| --- | ---: | ---: | ---: |
+| 2024-12-26 | 1.033333 / 10.879167 | 1.291667 / 12.933333 | 0.772500 / 8.166667 |
+| 2024-12-27 | 0.954167 / 10.866667 | 1.113333 / 8.025000 | 0.895833 / 15.116667 |
+| 2024-12-28 | 1.109167 / 23.933333 | 1.114167 / 8.012500 | 1.168333 / 18.725000 |
+| 2024-12-29 | 1.254167 / 25.233333 | 1.311667 / 6.391667 | 1.082500 / 17.316667 |
+| 2024-12-30 | 1.259167 / 22.454167 | 1.387500 / 5.508333 | 1.139167 / 20.629167 |
+| 2024-12-31 | 1.274167 / 25.229167 | 1.288333 / 15.145833 | 1.618333 / 26.400000 |
+| 2025-01-01 | 1.568333 / 35.450000 | 1.672500 / 29.766667 | 1.613333 / 27.116667 |
+
+The 21 equally weighted daily region values give `25.921667 / 21 = 1.234365 m` and `373.300002 / 21 = 17.776191 km/h` at the stored precision. Both match Phase 4. The latest selected nominal availability is 6 January at 18:30 UTC. The 2 January observations have a nominal availability of 7 January at 18:30 UTC, just after the cutoff.
+
+### Feature definitions and eligibility
+
+The ten model inputs are `fish_type`, `month`, `week_of_month`, `current_price`, `previous_week_price`, `rolling_mean_4`, `diesel_price`, `kerosene_price`, `average_wave_height`, and `average_wind_speed`. Fish and fuel prices retain LKR/kg and LKR/litre respectively. Wave height is in metres and wind speed is in km/h.
+
+| Derived field | Definition |
+| --- | --- |
+| `previous_week_price` | Price of the same fish type one scheduled period before the current period |
+| `rolling_mean_4` | `(price[t] + price[t-1] + price[t-2] + price[t-3]) / 4`, using four valid consecutive prices of the same fish type |
+| `next_week_wholesale_price` | Target price of the same fish type one scheduled period after the current period |
+
+The lookup uses fish type and scheduled period together. For example, September 2026 week 3 retains September week 4 as its target period with a blank target. October week 1 retains September week 4 as its preceding period with a blank lag. A missing price or an absent fish type in any of the four scheduled slots leaves the rolling mean blank. For anchovy in `2025-01-W4`, `(300 + 283.33 + 375 + 315) / 4 = 318.3325 LKR/kg`.
+
+The all-row file keeps the Phase 4 audit columns and identifies missing input slots and exclusion reasons. The complete-case file requires all ten inputs and the target. Its four non-model metadata columns are `year`, `reporting_period`, `target_reporting_period` and `forecast_cutoff_local`. Both CSVs are sorted by fish type and then reporting period.
+
+### Results and limitations
+
+The all-row file has **2,944 rows**. The modelling CSV has **2,504 rows across 84 periods**, with 15 columns including the four metadata columns. Of the **440 excluded rows (14.95%)**, 185 lack more than one required field. There are 357 missing rolling means, 126 missing lag prices, 126 missing targets and 61 missing current prices across all rows. These counts overlap. The quality report gives per-type counts and separates missing scheduled periods, missing prices, absent fish types and early periods outside the study. Both `seer (l)` observations remain in the all-row file. Neither has the four consecutive prices required for a complete case.
+
+The cutoff checks preserve Phase 4's fuel effective dates and already-lagged nominal weather timestamps. The calendar is still an approximation, and the forecasting scenario assumes a market participant can supply current and historical fish prices. Fish publication timings and historical weather vintages remain insufficient for a verified real-time backtest.
+
+### Reproduce Phase 5
+
+```powershell
+.\.venv313\Scripts\python.exe src/preprocessing/feature_engineering.py
+.\.venv313\Scripts\python.exe -m unittest discover -s tests -v
+```
+
+| Output | Contents |
+| --- | --- |
+| `data/processed/fish_features_all.csv` | Every integrated fish observation with engineered values, target period and exclusion audit columns |
+| `data/processed/fish_prediction_dataset.csv` | Complete cases with the ten inputs, target and four audit columns |
+| `data/processed/feature_engineering_quality.json` | Input hash, dataset shapes, missing values, overlapping exclusions, fish type counts, target statistics and leakage checks |
+
+All three outputs are Git-ignored. The source files are read locally, and the build needs no network access.
