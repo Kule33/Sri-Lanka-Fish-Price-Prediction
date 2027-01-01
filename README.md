@@ -152,3 +152,46 @@ From the repository root, the first command downloads missing source chunks and 
 ```
 
 For a source spot-check, find a chunk and its raw file path in `weather_data_quality.json`, then find the timestamp in that file's `hourly.time` array. The value is at the same position in the source variable array. For the western point at 19:00 UTC on 30 November 2024, the raw responses give 1.88 m wave height and 33.8 km/h wind speed. The raw weather directory and intermediate files are excluded from Git.
+
+## Phase 4 · Weekly data cleaning and integration
+
+From the repository root in PowerShell, build the integrated dataset from the three saved Phase 1–3 CSVs and run the boundary and join tests.
+
+```powershell
+.\.venv313\Scripts\python.exe src/preprocessing/prepare_weekly_data.py
+.\.venv313\Scripts\python.exe -m unittest discover -s tests -v
+```
+
+| Output | Contents |
+| --- | --- |
+| `data/processed/weekly_integrated.csv` | One row per original fish item and reporting period, with cutoff-aligned fuel and weather values and source provenance |
+| `data/processed/integration_quality.json` | Source hashes, validation counts, full reporting calendar, fish-label decisions, publication flags, weather windows and cutoff checks |
+
+Both outputs are Git-ignored. The original fish, fuel and daily weather CSVs are read as inputs.
+
+### Reporting calendar and fish price availability
+
+A review of the 56 saved workbooks and 37 saved PDFs found ordinal week labels and did not establish exact daily boundaries. This phase uses the following calendar approximation for every month. [Ministry weekly archive](https://www.fisheries.gov.lk/statistics/weekly-fish-prices) · [Example wholesale bulletin](https://www.fisheries.gov.lk/media/weekly_prices/pdfs/2026/11/Oct_4th_week_2026_t45aY9T.pdf#page=1)
+
+| Period | Assumed days |
+| --- | --- |
+| Week 1 | 1–7 |
+| Week 2 | 8–14 |
+| Week 3 | 15–21 |
+| Week 4 | 22 through the last day of the month |
+
+The forecast cutoff is one microsecond before the next period begins in `Asia/Colombo`. Every row stores the immediately preceding and following calendar labels and whether each is observed, missing, or outside the study. The JSON calendar includes all 96 expected periods, with zero fish records for absent periods. For example, September 2026 week 3 still points to September week 4, whose Ministry link serves an October bulletin. October week 1 has that same missing predecessor. December 2026 weeks 2–4 are unlisted.
+
+Fish type normalization standardizes case and spacing. The original English and Sinhala names, source item number, source location, price token and other provenance remain available. The spacing-only Threadfin Bream forms collapse to one type. The archive reuses the Seer and squid/cuttlefish item numbers across variants, and the reports do not establish grade or product equivalence. `Seer (L)` and `Seer (Ni-L)` remain distinct, as do the squid/cuttlefish labels with and without `(Peeli)`. Blank prices, unavailable tokens, spreadsheet errors and source zeros remain blank numerically.
+
+Publication dates are retained at day precision and compared with the assumed local cutoff date. Of the 92 observed reports, 79 have unknown exact dates and all 13 with exact dates were published after their assumed cutoffs. The forecasting scenario assumes a market participant can supply the current and historical fish prices at prediction time. These data do not establish a verified real-time forecasting backtest.
+
+### Fuel and weather at the cutoff
+
+- Fuel joins backward on `effective_date`, treated as the start of that date in Sri Lanka. The matched revision must be effective at or before the cutoff. The CSV retains the matched date and source IDs.
+- Weather uses the latest seven consecutive local dates expected to be available under the Phase 3 schedule. Every day must have all three offshore regions, 24 valid hourly values per variable in each region, and a saved `nominal_available_after_utc` timestamp at or before the cutoff. The nominal schedule identifies the expected date slots, including any gaps. The actual eligibility check uses the saved timestamp directly, which already includes the approximately five-day delay.
+- Each weather variable is averaged equally across the three regions per local day and then equally across those seven days. If any required region or day fails the checks, both weather values stay blank and the incomplete window is reported. The collector keeps the offshore points as geographical proxies. Historical release timestamps and reanalysis vintages remain unverified. [Phase 3 source and availability notes](#phase-3--historical-offshore-weather)
+
+### Verification results
+
+The integration preserved all 2,944 original fish rows, with 34 normalized fish types and 61 blank current prices. All 92 observed periods matched both fuel prices and a complete weather window. The weather dates used span 26 December 2024 through 1 December 2026. Validation found zero duplicate keys, future fuel matches, and weather observations beyond their eligible cutoffs. The JSON audit includes numeric summaries across the integrated fish rows.
