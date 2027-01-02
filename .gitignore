@@ -232,6 +232,11 @@ data/raw/
 data/processed/
 /data/splits/
 
+# Locally fitted model and Phase 7 outputs derived from restricted source data
+/models/
+/reports/results/linear_regression_*
+/reports/figures/linear_regression/
+
 # Environment variables
 .env
 
