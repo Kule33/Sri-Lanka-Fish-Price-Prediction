@@ -230,6 +230,7 @@ data/raw/
 
 # Intermediate datasets
 data/processed/
+/data/splits/
 
 # Environment variables
 .env
